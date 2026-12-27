@@ -24,36 +24,46 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests & build release APK
+      - name: Run unit tests & build release APKs
         run: ./gradlew testDebugUnitTest assembleRelease --no-daemon
 
-      - name: Locate release APK
-        id: apk
+      - name: Package APKs
         run: |
-          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          echo "Found APK: $APK_PATH"
-          cp "$APK_PATH" Nayef-Lite.apk
-          ls -lh Nayef-Lite.apk
+          set -euo pipefail
+          ls -lh app/build/outputs/apk/release/
+          ARM64=$(find app/build/outputs/apk/release -name "*arm64-v8a*.apk" | head -n 1)
+          UNIV=$(find app/build/outputs/apk/release -name "*universal*.apk" | head -n 1)
+          if [ -n "$ARM64" ]; then cp "$ARM64" Nayef-Lite-arm64.apk; fi
+          if [ -n "$UNIV" ]; then cp "$UNIV" Nayef-Lite-universal.apk; fi
+          cp "${ARM64:-$UNIV}" Nayef-Lite.apk
+          ls -lh Nayef-Lite*.apk
 
-      - name: Upload APK artifact
+      - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: nayef-lite-apk
-          path: Nayef-Lite.apk
+          name: nayef-lite-apks
+          path: Nayef-Lite*.apk
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.0.0-nayef-lite"
-          NOTES="### نايف لايت (Nayef Lite) — بدون خيارات مطوّر وبدون روت
+          set -euo pipefail
+          TAG="v1.0.1-nayef-lite"
+          NOTES="### نايف لايت v1.0.1 (Nayef Lite) — نسخة مُصلحة ومحسّنة لشاومي HyperOS 3 و Android 16
 
-          - يعمل بإمكانية الوصول (Accessibility) مباشرة على شاشتك الرئيسية — بدون شاشة افتراضية وبدون تصحيح لاسلكي وبدون Shizuku.
-          - نداء صوتي مرن بأي اسم أو سياق تختاره مع نافذة صوتية متوهجة بأسلوب Gemini.
-          - 6 نماذج ذكاء اصطناعي محلية رائدة (Gemma 4 E4B/E2B، Phi-4 Mini Reasoning، DeepSeek-R1 1.5B، Qwen 2.5 1.5B، Qwen 3 0.6B) تعمل بدون إنترنت عبر محرك LiteRT-LM.
-          - مبني على OpenPhoneUse (MIT License)."
+          ### ما تم إصلاحه في v1.0.1:
+          - إيقاف تقليص R8/Minify الذي كان قد يحذف أجزاء من محرك LiteRT-LM والواجهة في نسخة Release.
+          - استهداف SDK 35 مع فك المكتبات الأصلية (`useLegacyPackaging = true`) لتوافق كامل مع HyperOS 3 / Android 16 + بناء نسخة مخصصة وخفيفة لـ `arm64-v8a`.
+          - إصلاح تعرّف المحرك على حزمة `com.nayef.lite` في `IdleWaiter` و`ToolExecutor` و`AccessibilityDeviceController` و`ModelPlans` و`AgentLoop`.
+          - تحصين بدء التطبيق وخدمة إمكانية الوصول ضد أي استثناءات على HyperOS 3.
+
+          ### التحميل المباشر:
+          - **`Nayef-Lite-arm64.apk`** ← موصى به لجهازك شاومي (أخف وأسرع)
+          - **`Nayef-Lite-universal.apk`** ← النسخة الشاملة لجميع المعالجات"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Nayef-Lite.apk --clobber
+            gh release upload "$TAG" Nayef-Lite-arm64.apk Nayef-Lite-universal.apk Nayef-Lite.apk --clobber
+            gh release edit "$TAG" --title "نايف لايت v1.0.1 (Nayef Lite)" --notes "$NOTES"
           else
-            gh release create "$TAG" Nayef-Lite.apk --title "نايف لايت v1.0.0 (Nayef Lite)" --notes "$NOTES"
+            gh release create "$TAG" Nayef-Lite-arm64.apk Nayef-Lite-universal.apk Nayef-Lite.apk --title "نايف لايت v1.0.1 (Nayef Lite)" --notes "$NOTES"
           fi

@@ -16,9 +16,9 @@ android {
         applicationId = "com.nayef.lite"
         testInstrumentationRunner = "com.phoneuse.bench.OfflineNavigationBench"
         minSdk = 30
-        targetSdk = 36
-        versionCode = 100
-        versionName = "1.0.0-nayef-lite"
+        targetSdk = 35
+        versionCode = 101
+        versionName = "1.0.1-nayef-lite"
     }
 
     // The release key stays outside the repository: in ~/.openphoneuse/keystore.properties on the maintainer's
@@ -47,10 +47,19 @@ android {
             applicationIdSuffix = ".dev"
         }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Keep full symbols & resources to avoid R8 stripping LiteRT-LM / reflection / Compose classes on Android 16.
+            isMinifyEnabled = false
+            isShrinkResources = false
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = gradle.startParameter.taskNames.any { Regex("(?i)release").containsMatchIn(it) }
+            reset()
+            include("arm64-v8a")
+            isUniversalApk = true
         }
     }
 
@@ -66,9 +75,9 @@ android {
             it.systemProperty("user.country", "KR")
         }
     }
-    // Compressed dex keeps the download small enough to attach to an email (about 75MB uncompressed).
     packaging {
         dex { useLegacyPackaging = true }
+        jniLibs { useLegacyPackaging = true }
     }
     buildFeatures {
         compose = true

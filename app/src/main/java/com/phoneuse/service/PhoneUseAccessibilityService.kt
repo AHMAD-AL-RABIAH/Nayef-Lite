@@ -51,13 +51,15 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         _connected.value = true
-        rebuildOverlay()
+        runCatching { rebuildOverlay() }.onFailure { Log.w(TAG, "rebuildOverlay failed on connect", it) }
         debugReceiver?.let { runCatching { unregisterReceiver(it) } }
         debugReceiver = null
-        if (BuildConfig.DEBUG) registerDebugReceiver()
-        routineWatcher?.stop()
-        routineWatcher = RoutineDeviceWatcher(this).also { it.start() }
-        refreshIgnoredWindows()
+        if (BuildConfig.DEBUG) runCatching { registerDebugReceiver() }
+        runCatching {
+            routineWatcher?.stop()
+            routineWatcher = RoutineDeviceWatcher(this).also { it.start() }
+        }.onFailure { Log.w(TAG, "routineWatcher init failed on connect", it) }
+        runCatching { refreshIgnoredWindows() }
         connections.incrementAndGet()
     }
 

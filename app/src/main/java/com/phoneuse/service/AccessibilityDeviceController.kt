@@ -543,7 +543,7 @@ class AccessibilityDeviceController(
         val focused = s.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         if (!focused.refresh() || !typable(focused) || !focused.isFocused ||
             focused != live && focused == focusBeforeTap ||
-            pkg == AccessibilityTreeReader.OWN_PACKAGE || !unchanged(focused, expanding = true)) return false
+            AccessibilityTreeReader.isOwnWindow(pkg) || !unchanged(focused, expanding = true)) return false
         // Only the field that was tapped: a missed tap leaves focus where it was, and that field's text must not
         // be replaced.
         if (!overlaps(focused)) return false

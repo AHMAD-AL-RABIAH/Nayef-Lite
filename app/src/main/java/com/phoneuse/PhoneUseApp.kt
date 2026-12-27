@@ -3,6 +3,7 @@ package com.phoneuse
 import android.app.Application
 import com.phoneuse.app.AppGraph
 import com.phoneuse.i18n.Lang
+import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
 import java.io.File
 
@@ -17,7 +18,9 @@ class PhoneUseApp : Application() {
             osmdroidTileCache = File(cacheDir, "osmdroid/tiles")
         }
         AppGraph.init(this)
-        com.phoneuse.nayef.localai.LocalModelManager.get(this).restoreServerIfNeeded()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching { com.phoneuse.nayef.localai.LocalModelManager.get(this@PhoneUseApp).restoreServerIfNeeded() }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

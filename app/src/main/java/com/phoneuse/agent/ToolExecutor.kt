@@ -289,14 +289,14 @@ class ToolExecutor(
     internal suspend fun resolvePanel(action: String) = device.panelPackage(action)
 
     internal suspend fun startPanel(action: String, pkg: String): Boolean {
-        if (startedPanel != null || startedApp != null || pkg == AccessibilityTreeReader.OWN_PACKAGE ||
+        if (startedPanel != null || startedApp != null || AccessibilityTreeReader.isOwnWindow(pkg) ||
             !com.phoneuse.model.StreamedLaunch.isPanel(action) || !device.openPanel(action, pkg)) return false
         startedPanel = action
         return true
     }
 
     internal suspend fun startLauncher(pkg: String): Boolean {
-        if (pkg == AccessibilityTreeReader.OWN_PACKAGE || startedApp != null || !device.launchApp(pkg, fresh = false)) return false
+        if (AccessibilityTreeReader.isOwnWindow(pkg) || startedApp != null || !device.launchApp(pkg, fresh = false)) return false
         startedApp = pkg
         return true
     }

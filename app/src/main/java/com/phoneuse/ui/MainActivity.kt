@@ -191,8 +191,15 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AppGraph.uiVisible.value = true
-        com.phoneuse.nayef.localai.LocalModelManager.get(this).restoreServerIfNeeded()
-        com.phoneuse.nayef.voice.NayefWakeService.syncFromForeground(this)
+        runCatching {
+            val app = applicationContext
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching { com.phoneuse.nayef.localai.LocalModelManager.get(app).restoreServerIfNeeded() }
+            }
+            if (com.phoneuse.nayef.voice.NayefWakeStore.get(app).config.value.enabled) {
+                com.phoneuse.nayef.voice.NayefWakeService.syncFromForeground(this)
+            }
+        }
     }
 
     override fun onResume() {

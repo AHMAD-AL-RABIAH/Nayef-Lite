@@ -140,7 +140,7 @@ class IdleWaiter(private val clock: () -> Long) {
         className: CharSequence? = null,
     ) {
         if (eventType and CHANGE_TYPES == 0) return
-        if (packageName?.toString() == OWN_PACKAGE) return
+        if (AccessibilityTreeReader.isOwnWindow(packageName?.toString())) return
         if (windowId != -1 && windowId in ignoredWindows) return
         val now = clock()
         val own = ownChangeAt
