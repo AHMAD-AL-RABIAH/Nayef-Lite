@@ -3,6 +3,9 @@ name: Build Nayef Lite APK
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - ".github/workflows/publish-lite-release.yml"
+      - "README.md"
   workflow_dispatch:
 
 permissions:
@@ -50,17 +53,20 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v1.0.1-nayef-lite"
-          NOTES="### نايف لايت v1.0.1 (Nayef Lite) — نسخة مُصلحة ومحسّنة لشاومي HyperOS 3 و Android 16
+          NOTES=$(cat <<'EOF'
+          ### نايف لايت v1.0.1 (Nayef Lite) — نسخة مُصلحة ومحسّنة لشاومي HyperOS 3 و Android 16
 
           ### ما تم إصلاحه في v1.0.1:
-          - إيقاف تقليص R8/Minify الذي كان قد يحذف أجزاء من محرك LiteRT-LM والواجهة في نسخة Release.
-          - استهداف SDK 35 مع فك المكتبات الأصلية (`useLegacyPackaging = true`) لتوافق كامل مع HyperOS 3 / Android 16 + بناء نسخة مخصصة وخفيفة لـ `arm64-v8a`.
+          - إيقاف تقليص R8/Minify وحذف الموارد الذي كان يسبّب إغلاق التطبيق فور فتحه مع محرك LiteRT-LM.
+          - استهداف SDK 35 مع فك المكتبات الأصلية (`useLegacyPackaging = true`) + نسخة مخصصة وخفيفة لـ `arm64-v8a`.
           - إصلاح تعرّف المحرك على حزمة `com.nayef.lite` في `IdleWaiter` و`ToolExecutor` و`AccessibilityDeviceController` و`ModelPlans` و`AgentLoop`.
           - تحصين بدء التطبيق وخدمة إمكانية الوصول ضد أي استثناءات على HyperOS 3.
 
           ### التحميل المباشر:
           - **`Nayef-Lite-arm64.apk`** ← موصى به لجهازك شاومي (أخف وأسرع)
-          - **`Nayef-Lite-universal.apk`** ← النسخة الشاملة لجميع المعالجات"
+          - **`Nayef-Lite-universal.apk`** ← النسخة الشاملة لجميع المعالجات
+          EOF
+          )
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" Nayef-Lite-arm64.apk Nayef-Lite-universal.apk Nayef-Lite.apk --clobber
             gh release edit "$TAG" --title "نايف لايت v1.0.1 (Nayef Lite)" --notes "$NOTES"

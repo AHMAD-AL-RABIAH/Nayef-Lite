@@ -1,0 +1,48 @@
+name: Publish Nayef Lite Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Workflow run ID containing nayef-lite-apks artifact"
+        required: true
+        default: "52032732162"
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built APKs & publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.inputs.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p apks
+          gh run download "$RUN_ID" --repo "${{ github.repository }}" --name nayef-lite-apks --dir apks
+          ls -lh apks/
+          TAG="v1.0.1-nayef-lite"
+          NOTES=$(cat <<'EOF'
+          ### نايف لايت v1.0.1 (Nayef Lite) — نسخة مُصلحة ومحسّنة لشاومي HyperOS 3 و Android 16
+
+          ### ما تم إصلاحه في v1.0.1:
+          - إيقاف تقليص R8/Minify وحذف الموارد الذي كان يسبّب إغلاق التطبيق فور فتحه مع محرك LiteRT-LM.
+          - استهداف SDK 35 مع فك المكتبات الأصلية (`useLegacyPackaging = true`) + نسخة مخصصة وخفيفة لـ `arm64-v8a`.
+          - إصلاح تعرّف المحرك على حزمة `com.nayef.lite` في `IdleWaiter` و`ToolExecutor` و`AccessibilityDeviceController` و`ModelPlans` و`AgentLoop`.
+          - تحصين بدء التطبيق وخدمة إمكانية الوصول ضد أي استثناءات على HyperOS 3.
+
+          ### التحميل المباشر:
+          - **`Nayef-Lite-arm64.apk`** ← موصى به لجهازك شاومي (أخف وأسرع)
+          - **`Nayef-Lite-universal.apk`** ← النسخة الشاملة لجميع المعالجات
+          EOF
+          )
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" apks/*.apk --repo "${{ github.repository }}" --clobber
+            gh release edit "$TAG" --repo "${{ github.repository }}" --title "نايف لايت v1.0.1 (Nayef Lite)" --notes "$NOTES"
+          else
+            gh release create "$TAG" apks/*.apk --repo "${{ github.repository }}" --title "نايف لايت v1.0.1 (Nayef Lite)" --notes "$NOTES"
+          fi
