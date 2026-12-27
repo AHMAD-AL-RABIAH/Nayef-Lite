@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nayef Lite</string>
+    <string name="accessibility_service_description">Nayef Lite는 개발자 옵션이나 루팅 없이 접근성 서비스만으로 화면을 읽고 앱을 조작하여 음성 명령과 예약 작업을 수행하는 AI 어시스턴트입니다.</string>
+    <string name="nayef_voice_tile">Nayef Voice</string>
+</resources>

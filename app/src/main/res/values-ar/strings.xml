@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">نايف لايت</string>
+    <string name="accessibility_service_description">«نايف لايت» مساعد ذكاء اصطناعي مستقل يقرأ الشاشة وينقر ويكتب داخل التطبيقات لتنفيذ أوامرك الصوتية ومهامك المجدولة مباشرة — بدون خيارات مطوّر وبدون روت.</string>
+    <string name="nayef_voice_tile">نايف الصوتي</string>
+</resources>

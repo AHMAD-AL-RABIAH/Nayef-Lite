@@ -1,0 +1,59 @@
+name: Build Nayef Lite APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests & build release APK
+        run: ./gradlew testDebugUnitTest assembleRelease --no-daemon
+
+      - name: Locate release APK
+        id: apk
+        run: |
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          echo "Found APK: $APK_PATH"
+          cp "$APK_PATH" Nayef-Lite.apk
+          ls -lh Nayef-Lite.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nayef-lite-apk
+          path: Nayef-Lite.apk
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.0-nayef-lite"
+          NOTES="### نايف لايت (Nayef Lite) — بدون خيارات مطوّر وبدون روت
+
+          - يعمل بإمكانية الوصول (Accessibility) مباشرة على شاشتك الرئيسية — بدون شاشة افتراضية وبدون تصحيح لاسلكي وبدون Shizuku.
+          - نداء صوتي مرن بأي اسم أو سياق تختاره مع نافذة صوتية متوهجة بأسلوب Gemini.
+          - 6 نماذج ذكاء اصطناعي محلية رائدة (Gemma 4 E4B/E2B، Phi-4 Mini Reasoning، DeepSeek-R1 1.5B، Qwen 2.5 1.5B، Qwen 3 0.6B) تعمل بدون إنترنت عبر محرك LiteRT-LM.
+          - مبني على OpenPhoneUse (MIT License)."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" Nayef-Lite.apk --clobber
+          else
+            gh release create "$TAG" Nayef-Lite.apk --title "نايف لايت v1.0.0 (Nayef Lite)" --notes "$NOTES"
+          fi

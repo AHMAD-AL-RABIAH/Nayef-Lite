@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nayef Lite</string>
+    <string name="accessibility_service_description">Nayef Lite is an autonomous AI assistant that reads the screen and taps and types in apps to execute your voice commands and scheduled routines directly on screen — no Developer Options or root needed.</string>
+    <string name="nayef_voice_tile">Nayef Voice</string>
+</resources>
