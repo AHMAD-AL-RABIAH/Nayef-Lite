@@ -110,7 +110,7 @@ dependencies {
 
     implementation(libs.webrtc)
     // Google AI Edge LiteRT-LM for true on-device local LLM inference (.litertlm models on CPU/GPU).
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.0")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
