@@ -52,15 +52,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="v1.0.1-nayef-lite"
+          TAG="v1.0.2-nayef-lite"
           NOTES=$(cat <<'EOF'
-          ### نايف لايت v1.0.1 (Nayef Lite) — نسخة مُصلحة ومحسّنة لشاومي HyperOS 3 و Android 16
+          ### نايف لايت v1.0.2 (Nayef Lite) — إصلاح جذري للصوت والمايك + واجهة عربية 100% + دليل الأزرار
 
-          ### ما تم إصلاحه في v1.0.1:
-          - إيقاف تقليص R8/Minify وحذف الموارد الذي كان يسبّب إغلاق التطبيق فور فتحه مع محرك LiteRT-LM.
-          - استهداف SDK 35 مع فك المكتبات الأصلية (`useLegacyPackaging = true`) + نسخة مخصصة وخفيفة لـ `arm64-v8a`.
-          - إصلاح تعرّف المحرك على حزمة `com.nayef.lite` في `IdleWaiter` و`ToolExecutor` و`AccessibilityDeviceController` و`ModelPlans` و`AgentLoop`.
-          - تحصين بدء التطبيق وخدمة إمكانية الوصول ضد أي استثناءات على HyperOS 3.
+          ### ما تم إصلاحه وتطويره في v1.0.2:
+          - **إصلاح جذري لمشكلة الميكروفون اللحظي وعدم الاستماع/الرد:**
+            - إزالة تعارض الميكروفون بين خدمة «يا نايف» بالخلفية وميكروفون المحادثة ونافذة Gemini الصوتية.
+            - إضافة سلسلة محركات تعرّف صوتي تلقائية (`Google Speech Services` ← `GoogleRecognitionService` ← المحلي ← الافتراضي ← نافذة جوجل الصوتية التلقائية) مع إصلاح وسم اللغة العربية (`ar-JO` ← `ar-SA` ← `ar`) وتمرير `EXTRA_CALLING_PACKAGE`.
+            - فحص جاهزية النموذج المحلي / API قبل الإرسال، وفتح المحادثة تلقائياً لعرض رد نايف، وإضافة زر «نافذة جوجل الصوتية» وخيار «كتابة أمر» داخل نافذة الصوت.
+          - **واجهة عربية كاملة 100% (RTL) + زر تبديل اللغة الفوري:**
+            - ترجمة شاملة لكل شاشات التطبيق (المحادثة، الروتين، الذاكرة، الصلاحيات، النماذج، الإعدادات، الموصلات، الأمان، الخصوصية، الأخطاء، والبطاقات).
+            - إضافة خيار **اللغة (العربية / English / 한국어 / لغة الجهاز)** في الإعدادات لتبديل اللغة واتجاه RTL فوراً بدون إعادة تشغيل، وإضافة **العربية** إلى خيارات لغة الإملاء الصوتي، ودعم البحث بالعربية في الإعدادات.
+          - **دليل الاستخدام وشرح كل زر داخل التطبيق:**
+            - إضافة صفحة **«دليل الاستخدام وشرح الأزرار»** في الإعدادات تشرح خطوات البدء السريع ومهمة كل تبويب وزر في التطبيق.
 
           ### التحميل المباشر:
           - **`Nayef-Lite-arm64.apk`** ← موصى به لجهازك شاومي (أخف وأسرع)
@@ -69,7 +74,7 @@ jobs:
           )
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" Nayef-Lite-arm64.apk Nayef-Lite-universal.apk Nayef-Lite.apk --clobber
-            gh release edit "$TAG" --title "نايف لايت v1.0.1 (Nayef Lite)" --notes "$NOTES"
+            gh release edit "$TAG" --title "نايف لايت v1.0.2 (Nayef Lite)" --notes "$NOTES"
           else
-            gh release create "$TAG" Nayef-Lite-arm64.apk Nayef-Lite-universal.apk Nayef-Lite.apk --title "نايف لايت v1.0.1 (Nayef Lite)" --notes "$NOTES"
+            gh release create "$TAG" Nayef-Lite-arm64.apk Nayef-Lite-universal.apk Nayef-Lite.apk --title "نايف لايت v1.0.2 (Nayef Lite)" --notes "$NOTES"
           fi

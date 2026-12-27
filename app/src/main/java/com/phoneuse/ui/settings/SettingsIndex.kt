@@ -4,7 +4,7 @@ import com.phoneuse.i18n.tr
 
 /** Where a setting lives: one of the settings pages, or a board of its own outside them. */
 enum class SettingsDest(val external: Boolean = false) {
-    MAIN, MODELS, PROVIDER, NAYEF_LOCAL_AI, NAYEF_WAKE, PERMISSIONS, PRIVACY, EXPORT, PHONE_CONTROL, PERSONAL, NOTIFICATIONS, VOICE, DISPLAY, ADVANCED, ABOUT, LICENSES,
+    MAIN, MODELS, PROVIDER, NAYEF_LOCAL_AI, NAYEF_WAKE, NAYEF_GUIDE, PERMISSIONS, PRIVACY, EXPORT, PHONE_CONTROL, PERSONAL, NOTIFICATIONS, VOICE, DISPLAY, ADVANCED, ABOUT, LICENSES,
     MEMORY_BOARD(true), CONNECTORS_BOARD(true), USAGE_BOARD(true), SKYDIVE_SHEET(true),
 }
 
@@ -14,6 +14,7 @@ fun SettingsDest.title(): String = when (this) {
     SettingsDest.MODELS, SettingsDest.PROVIDER -> tr("AI models", "AI 모델")
     SettingsDest.NAYEF_LOCAL_AI -> tr("Local On-Device AI", "로컬 AI 모델")
     SettingsDest.NAYEF_WAKE -> tr("Nayef Voice Wake", "나예프 음성 호출")
+    SettingsDest.NAYEF_GUIDE -> tr("User Guide & Buttons", "사용 가이드 및 버튼 설명")
     SettingsDest.PERMISSIONS -> tr("Permissions", "권한")
     SettingsDest.PRIVACY -> tr("Privacy and data", "개인정보와 데이터")
     SettingsDest.EXPORT -> tr("Export chats", "대화 내보내기")
@@ -32,8 +33,8 @@ fun SettingsDest.title(): String = when (this) {
 }
 
 /**
- * One searchable setting: [id] is the anchor of its row on [dest]. Both languages are searched whatever the app
- * shows, so "theme" finds 테마 too, and [keywords] holds the other words people use for it.
+ * One searchable setting: [id] is the anchor of its row on [dest]. All languages (English, Korean, Arabic)
+ * are searched whatever the app shows, and [keywords] holds the other words people use for it.
  */
 data class SettingEntry(val id: String, val dest: SettingsDest, val en: String, val ko: String, val keywords: List<String> = emptyList()) {
     val title: String get() = tr(en, ko)
@@ -42,9 +43,10 @@ data class SettingEntry(val id: String, val dest: SettingsDest, val en: String, 
 /** Every setting the search field finds. Each id is a row's anchor on its page. */
 object SettingsIndex {
     val entries: List<SettingEntry> = listOf(
-        // Nayef Local AI & Flexible Wake Word
-        SettingEntry("nayef.localAi", SettingsDest.NAYEF_LOCAL_AI, "Local On-Device AI", "로컬 AI 모델", listOf("local", "offline", "gemma", "qwen", "phi", "deepseek", "litert", "محلي", "بدون انترنت")),
-        SettingEntry("nayef.wake", SettingsDest.NAYEF_WAKE, "Nayef Voice Wake", "나예프 음성 호출", listOf("wake", "hey nayef", "voice", "gemini", "يا نايف", "نايف", "صوت")),
+        // Nayef Local AI, Flexible Wake Word & Built-in User Guide
+        SettingEntry("nayef.localAi", SettingsDest.NAYEF_LOCAL_AI, "Local On-Device AI", "로컬 AI 모델", listOf("local", "offline", "gemma", "qwen", "phi", "deepseek", "litert", "محلي", "بدون انترنت", "نماذج")),
+        SettingEntry("nayef.wake", SettingsDest.NAYEF_WAKE, "Nayef Voice Wake", "나예프 음성 호출", listOf("wake", "hey nayef", "voice", "gemini", "يا نايف", "نايف", "صوت", "نداء")),
+        SettingEntry("nayef.guide", SettingsDest.NAYEF_GUIDE, "User Guide & Buttons", "사용 가이드 및 버튼 설명", listOf("guide", "help", "tutorial", "buttons", "شرح", "دليل", "ازرار", "مساعدة")),
         // AI models
         SettingEntry("models", SettingsDest.MODELS, "AI models", "AI 모델", listOf("provider", "프로바이더", "공급자", "gpt", "claude", "gemini", "grok", "chatgpt", "openai", "모델 선택", "model")),
         SettingEntry("model.default", SettingsDest.MODELS, "Connected AIs", "연결된 AI", listOf("default ai", "기본 AI", "default model", "기본 모델", "모델 변경", "disconnect", "연결 해제", "키 바꾸기")),
@@ -91,6 +93,7 @@ object SettingsIndex {
         SettingEntry("voice.wait", SettingsDest.VOICE, "Dictation wait time", "받아쓰기 대기 시간", listOf("pause", "mic", "마이크")),
         SettingEntry("voice.readAloud", SettingsDest.VOICE, "Read answers aloud", "답 소리 내어 읽기", listOf("tts", "speak", "읽어")),
         // Display
+        SettingEntry("display.language", SettingsDest.DISPLAY, "Language", "언어", listOf("arabic", "english", "korean", "العربية", "لغة", "اللغة")),
         SettingEntry("display.theme", SettingsDest.DISPLAY, "Theme", "테마", listOf("dark mode", "다크 모드", "light", "라이트")),
         SettingEntry("display.font", SettingsDest.DISPLAY, "Text size", "글자 크기", listOf("font", "폰트", "large", "크게")),
         // Privacy and data
@@ -107,7 +110,6 @@ object SettingsIndex {
     /** Spaces and case do not count: "다크모드" finds "다크 모드". */
     private fun norm(s: String) = s.lowercase().filterNot { it.isWhitespace() }
 
-    /** The settings whose names (in either language) or keywords hold [query]; names that start with it come first. */
     /** The entries whose row the AI models page shows for the default [mode]: web search and Fast only where offered. */
     fun available(mode: com.phoneuse.app.AuthMode): List<SettingEntry> = entries.filter { e ->
         when (e.id) {
@@ -121,7 +123,8 @@ object SettingsIndex {
         val q = norm(query)
         if (q.isEmpty()) return emptyList()
         fun rank(e: SettingEntry): Int? {
-            val names = listOf(norm(e.en), norm(e.ko))
+            val ar = com.phoneuse.i18n.ArabicStrings.translate(e.en)
+            val names = listOf(norm(e.en), norm(e.ko), norm(ar))
             return when {
                 names.any { it.startsWith(q) } -> 0
                 names.any { q in it } -> 1

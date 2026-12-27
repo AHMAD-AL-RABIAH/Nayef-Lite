@@ -120,6 +120,7 @@ fun rememberVoiceInput(
     val latestExternalUi by rememberUpdatedState(onExternalUi)
     val latestAudioActivity by rememberUpdatedState(onAudioActivity)
     val latestCanStart by rememberUpdatedState(canStart)
+    val dialogLauncher = remember { arrayOfNulls<(String) -> Unit>(1) }
     val recognizer = remember(context) {
         VoiceRecognizer(
             context,
@@ -127,12 +128,14 @@ fun rememberVoiceInput(
             onPartial = { latestPartial(it) },
             onInterrupted = { latestInterrupted(it) },
             onAudioActivity = { latestAudioActivity() },
+            onFallbackToDialog = { langTag -> dialogLauncher[0]?.invoke(langTag) },
         )
     }
     DisposableEffect(recognizer) { onDispose { recognizer.destroy() } }
     val state = recognizer.state.collectAsState()
 
     val dialog = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        com.phoneuse.nayef.voice.NayefWakeService.resumeAfterForegroundMic(context)
         latestExternalUi(false)
         val text = if (result.resultCode == Activity.RESULT_OK) {
             result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.takeIf { it.isNotBlank() }
@@ -140,6 +143,17 @@ fun rememberVoiceInput(
             null
         }
         if (text != null) latestText(text) else latestEnd()
+    }
+    dialogLauncher[0] = { lang ->
+        try {
+            com.phoneuse.nayef.voice.NayefWakeService.pauseForForegroundMic(context)
+            latestExternalUi(true)
+            dialog.launch(dialogIntent(lang))
+        } catch (e: RuntimeException) {
+            com.phoneuse.nayef.voice.NayefWakeService.resumeAfterForegroundMic(context)
+            latestExternalUi(false)
+            recognizer.fail(VoiceError.UNAVAILABLE)
+        }
     }
     val scope = rememberCoroutineScope()
     // The start that is still reading the dictation language and wait; a stop or cancel meanwhile drops it.
@@ -165,14 +179,7 @@ fun rememberVoiceInput(
             // A permission dialog or settings read can outlive its input or its dock session.
             if (!latestCanStart()) return@launch
             if (recognizer.engine == VoiceEngine.Dialog) {
-                try {
-                    latestExternalUi(true)
-                    // The system dialog decides by itself when the speaker has finished, as it did before.
-                    dialog.launch(dialogIntent(language))
-                } catch (e: RuntimeException) {
-                    latestExternalUi(false)
-                    recognizer.fail(VoiceError.UNAVAILABLE)
-                }
+                dialogLauncher[0]?.invoke(language)
             } else {
                 recognizer.start(language, wait, pause)
             }

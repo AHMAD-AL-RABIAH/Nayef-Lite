@@ -27,6 +27,10 @@ import com.phoneuse.app.AppGraph
 import com.phoneuse.app.Source
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.MainActivity
+import com.phoneuse.voice.VoiceEngine
+import com.phoneuse.voice.VoiceRecognizer
+import com.phoneuse.voice.fallbackLanguageTag
+import com.phoneuse.voice.speechErrorArabic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,11 +38,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Always-ready background voice listener for Nayef Lite.
  * Recognizes any user-defined name or flexible natural context ("يا نايف افتح واتساب", "ألو نايف", etc.),
- * pops the Gemini-style voice overlay on wake-only, or executes inline commands directly via AppGraph.runner.
+ * rotates automatically across available Android speech engines on HyperOS/Android 13-16,
+ * and yields the microphone immediately whenever an in-app voice UI or Gemini overlay is active.
  */
 class NayefWakeService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -51,7 +57,12 @@ class NayefWakeService : Service() {
     private var destroyed = false
     private var awaitingCommand = false
     private var runnerBusy = false
-    private var restartBackoffMs = 350L
+    private var restartBackoffMs = 400L
+
+    private var engines: List<VoiceEngine> = emptyList()
+    private var engineIndex = 0
+    private var currentLanguageTag: String? = null
+    private var consecutiveHardErrors = 0
 
     private val restartRunnable = Runnable { startListeningLoop() }
 
@@ -59,7 +70,10 @@ class NayefWakeService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         store = NayefWakeStore.get(this)
+        engines = VoiceRecognizer.detectEngines(this).filter { it != VoiceEngine.Dialog }
+        currentLanguageTag = store.config.value.language.tag
         ensureChannel()
         if (!promoteForeground("في انتظار ندائك...")) {
             stopSelf()
@@ -74,8 +88,8 @@ class NayefWakeService : Service() {
                     stopRecognizer()
                     store.setStatus(NayefWakeStatus.Paused)
                     updateNotification("نايف ينفذ الأمر الحالي...")
-                } else if (!destroyed && store.config.value.enabled) {
-                    scheduleRestart(600L)
+                } else if (!destroyed && store.config.value.enabled && foregroundMicHolds.get() == 0) {
+                    scheduleRestart(700L)
                 }
             }
         }
@@ -92,7 +106,20 @@ class NayefWakeService : Service() {
                 awaitingCommand = true
                 mainHandler.removeCallbacks(restartRunnable)
                 stopRecognizer()
-                scheduleRestart(150L)
+                scheduleRestart(180L)
+                return START_STICKY
+            }
+            ACTION_PAUSE_FOR_MIC -> {
+                mainHandler.removeCallbacks(restartRunnable)
+                stopRecognizer()
+                store.setStatus(NayefWakeStatus.Paused)
+                updateNotification("الميكروفون قيد الاستخدام داخل التطبيق...")
+                return START_STICKY
+            }
+            ACTION_RESUME_AFTER_MIC -> {
+                if (foregroundMicHolds.get() == 0 && !runnerBusy && store.config.value.enabled) {
+                    scheduleRestart(650L)
+                }
                 return START_STICKY
             }
         }
@@ -105,12 +132,15 @@ class NayefWakeService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (!runnerBusy) scheduleRestart(250L)
+        currentLanguageTag = store.config.value.language.tag
+        consecutiveHardErrors = 0
+        if (!runnerBusy && foregroundMicHolds.get() == 0) scheduleRestart(250L)
         return START_STICKY
     }
 
     override fun onDestroy() {
         destroyed = true
+        if (activeInstance === this) activeInstance = null
         mainHandler.removeCallbacksAndMessages(null)
         serviceScope.cancel()
         stopRecognizer()
@@ -118,6 +148,23 @@ class NayefWakeService : Service() {
         tts = null
         store.setStatus(NayefWakeStatus.Stopped)
         super.onDestroy()
+    }
+
+    internal fun pauseImmediately() {
+        mainHandler.post {
+            if (destroyed) return@post
+            mainHandler.removeCallbacks(restartRunnable)
+            stopRecognizer()
+            store.setStatus(NayefWakeStatus.Paused)
+            updateNotification("الميكروفون قيد الاستخدام الآن...")
+        }
+    }
+
+    internal fun resumeIfEligible() {
+        mainHandler.post {
+            if (destroyed || runnerBusy || foregroundMicHolds.get() > 0) return@post
+            if (store.config.value.enabled) scheduleRestart(650L)
+        }
     }
 
     private fun promoteForeground(text: String): Boolean {
@@ -151,49 +198,71 @@ class NayefWakeService : Service() {
     }
 
     private fun scheduleRestart(delayMs: Long) {
-        if (destroyed || runnerBusy || !store.config.value.enabled) return
+        if (destroyed || runnerBusy || foregroundMicHolds.get() > 0 || !store.config.value.enabled) return
         mainHandler.removeCallbacks(restartRunnable)
         mainHandler.postDelayed(restartRunnable, delayMs)
     }
 
     private fun startListeningLoop() {
-        if (destroyed || runnerBusy || !store.config.value.enabled) return
+        if (destroyed || runnerBusy || foregroundMicHolds.get() > 0 || !store.config.value.enabled) return
         if (!hasMicPermission(this)) {
             store.setStatus(NayefWakeStatus.Error("يلزم إذن الميكروفون"))
             stopSelf()
             return
         }
         stopRecognizer()
-        val sr = NayefVoiceOverlayActivity.createExternalRecognizer(this)
+
+        if (engines.isEmpty()) {
+            engines = VoiceRecognizer.detectEngines(this).filter { it != VoiceEngine.Dialog }
+        }
+        if (engines.isEmpty()) {
+            store.setStatus(NayefWakeStatus.Error("لا يوجد محرك تعرّف صوتي مثبت (ثبّت خدمات Google الكلامية)"))
+            return
+        }
+
+        val engine = engines[engineIndex % engines.size]
+        val sr = VoiceRecognizer.createForEngine(this, engine)
         if (sr == null) {
-            store.setStatus(NayefWakeStatus.Error("محرك التعرّف الصوتي غير متوفر"))
+            rotateEngine()
+            scheduleRestart(600L)
             return
         }
         recognizer = sr
         sr.setRecognitionListener(listener)
+
         val cfg = store.config.value
+        val langTag = currentLanguageTag ?: cfg.language.tag
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
-            cfg.language.tag?.let { tag ->
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, tag)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            if (!langTag.isNullOrBlank()) {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
             }
         }
+
         store.setStatus(if (awaitingCommand) NayefWakeStatus.AwaitingCommand else NayefWakeStatus.Listening)
         updateNotification(if (awaitingCommand) "تكلّم بأمرك الآن..." else "يستمع لـ \"${cfg.primaryName}\"")
         runCatching { sr.startListening(intent) }
             .onFailure {
-                Log.w(TAG, "startListening failed", it)
-                scheduleRestart(1500L)
+                Log.w(TAG, "startListening failed on $engine", it)
+                rotateEngine()
+                scheduleRestart(1200L)
             }
+    }
+
+    private fun rotateEngine() {
+        if (engines.size > 1) {
+            engineIndex = (engineIndex + 1) % engines.size
+        }
     }
 
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
-            restartBackoffMs = 350L
+            restartBackoffMs = 400L
+            consecutiveHardErrors = 0
         }
         override fun onBeginningOfSpeech() = Unit
         override fun onRmsChanged(rmsdB: Float) = Unit
@@ -214,27 +283,59 @@ class NayefWakeService : Service() {
         }
 
         override fun onResults(results: Bundle?) {
+            consecutiveHardErrors = 0
             val candidates = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
             handleCandidates(candidates)
         }
 
         override fun onError(error: Int) {
-            if (destroyed) return
-            val delay = when (error) {
+            if (destroyed || foregroundMicHolds.get() > 0) return
+            when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH,
                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                    consecutiveHardErrors = 0
                     awaitingCommand = false
-                    350L
+                    scheduleRestart(400L)
                 }
-                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 1200L
-                SpeechRecognizer.ERROR_AUDIO,
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> 2500L
+                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
+                    val nextLang = fallbackLanguageTag(currentLanguageTag)
+                    if (nextLang != currentLanguageTag) {
+                        currentLanguageTag = nextLang
+                    } else {
+                        currentLanguageTag = store.config.value.language.tag
+                        rotateEngine()
+                    }
+                    consecutiveHardErrors++
+                    if (consecutiveHardErrors >= 3) {
+                        store.setStatus(NayefWakeStatus.Error(speechErrorArabic(error)))
+                    }
+                    scheduleRestart(900L)
+                }
+                SpeechRecognizer.ERROR_CLIENT,
+                SpeechRecognizer.ERROR_SERVER_DISCONNECTED,
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS,
+                SpeechRecognizer.ERROR_AUDIO -> {
+                    consecutiveHardErrors++
+                    rotateEngine()
+                    if (consecutiveHardErrors >= engines.size.coerceAtLeast(2)) {
+                        store.setStatus(NayefWakeStatus.Error(speechErrorArabic(error)))
+                    }
+                    restartBackoffMs = (restartBackoffMs * 2).coerceAtMost(5000L)
+                    scheduleRestart(restartBackoffMs)
+                }
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                    scheduleRestart(1400L)
+                }
                 else -> {
-                    restartBackoffMs = (restartBackoffMs * 2).coerceAtMost(4000L)
-                    restartBackoffMs
+                    consecutiveHardErrors++
+                    if (consecutiveHardErrors >= 3) {
+                        store.setStatus(NayefWakeStatus.Error(speechErrorArabic(error)))
+                    }
+                    restartBackoffMs = (restartBackoffMs * 2).coerceAtMost(5000L)
+                    scheduleRestart(restartBackoffMs)
                 }
             }
-            scheduleRestart(delay)
         }
     }
 
@@ -270,15 +371,17 @@ class NayefWakeService : Service() {
         if (matchedWakeOnly) {
             speak("نعم؟")
             if (cfg.showGeminiOverlay) {
+                mainHandler.removeCallbacks(restartRunnable)
                 stopRecognizer()
+                store.setStatus(NayefWakeStatus.Paused)
+                // NayefVoiceOverlayActivity holds foregroundMicHolds while open and resumes us in onDestroy.
                 NayefVoiceOverlayActivity.launch(this)
-                scheduleRestart(3500L)
             } else {
                 awaitingCommand = true
                 scheduleRestart(450L)
             }
         } else {
-            scheduleRestart(350L)
+            scheduleRestart(400L)
         }
     }
 
@@ -288,8 +391,15 @@ class NayefWakeService : Service() {
         store.recordCommand(clean)
         speak("حاضر")
         val source = if (PhoneUseAccessibilityService.instance?.overlay != null) Source.ASSIST else Source.APP
-        runCatching { AppGraph.runner.send(null, clean, source) }
-            .onFailure { Log.w(TAG, "Failed to dispatch command", it) }
+        val launched = runCatching { AppGraph.runner.send(null, clean, source) }.getOrDefault(false)
+        if (launched && source == Source.APP) {
+            runCatching {
+                startActivity(
+                    Intent(this, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
+            }
+        }
     }
 
     private fun stopRecognizer() {
@@ -347,9 +457,32 @@ class NayefWakeService : Service() {
         private const val NOTIF_ID = 4189
         const val ACTION_STOP = "com.nayef.lite.action.WAKE_STOP"
         const val ACTION_LISTEN_NOW = "com.nayef.lite.action.WAKE_LISTEN_NOW"
+        private const val ACTION_PAUSE_FOR_MIC = "com.nayef.lite.action.WAKE_PAUSE_MIC"
+        private const val ACTION_RESUME_AFTER_MIC = "com.nayef.lite.action.WAKE_RESUME_MIC"
+
+        @Volatile
+        private var activeInstance: NayefWakeService? = null
+        private val foregroundMicHolds = AtomicInteger(0)
 
         fun hasMicPermission(context: Context): Boolean =
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+        /**
+         * Immediately releases the background SpeechRecognizer so in-app dictation or the Gemini voice overlay
+         * never collides with the background wake listener (prevents ERROR_RECOGNIZER_BUSY / ERROR_AUDIO).
+         */
+        fun pauseForForegroundMic(context: Context) {
+            foregroundMicHolds.incrementAndGet()
+            activeInstance?.pauseImmediately()
+        }
+
+        /** Releases one foreground mic hold and resumes background wake listening when no foreground mic remains. */
+        fun resumeAfterForegroundMic(context: Context) {
+            val remaining = foregroundMicHolds.updateAndGet { (it - 1).coerceAtLeast(0) }
+            if (remaining == 0) {
+                activeInstance?.resumeIfEligible()
+            }
+        }
 
         /** Only call from a visible foreground Activity/UI context to stay compliant with Android 14/15/16 FGS rules. */
         fun syncFromForeground(context: Context) {

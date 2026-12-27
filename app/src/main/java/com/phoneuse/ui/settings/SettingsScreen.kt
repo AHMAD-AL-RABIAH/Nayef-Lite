@@ -201,6 +201,7 @@ fun SettingsScreen(
             SettingsDest.PROVIDER -> ProviderPage(provider, settings, http, account, onAccountChanged, back, modifier)
             SettingsDest.NAYEF_LOCAL_AI -> com.phoneuse.nayef.ui.NayefLocalModelsPage(settings, onAccountChanged, back, modifier)
             SettingsDest.NAYEF_WAKE -> com.phoneuse.nayef.ui.NayefWakeSettingsPage(back, modifier)
+            SettingsDest.NAYEF_GUIDE -> com.phoneuse.nayef.ui.NayefGuidePage(back, modifier)
             SettingsDest.PERMISSIONS -> PermissionsPage(settings, http, resumeTick, onAccountChanged, back, modifier)
             SettingsDest.PRIVACY -> PrivacyPage(
                 settings, onOpenExport = { go(SettingsDest.EXPORT, null) }, onOpenPermissions = { go(SettingsDest.PERMISSIONS, null) },
@@ -241,6 +242,7 @@ private fun MainPage(
     val notificationsOn = remember(resumeTick) { Permissions.status(context, PermissionKey.NOTIFICATIONS).granted }
     val quiet by settings.quietHours.collectAsState(QuietHours())
     val voice by settings.voiceLanguage.collectAsState(SettingsStore.DEFAULT_VOICE_LANGUAGE)
+    val appLang by com.phoneuse.i18n.Lang.override.collectAsState()
     val nayefWakeCfg by remember { com.phoneuse.nayef.voice.NayefWakeStore.get(context).config }.collectAsState()
     val localAiState by remember { com.phoneuse.nayef.localai.LocalModelManager.get(context).state }.collectAsState()
 
@@ -262,7 +264,7 @@ private fun MainPage(
                 ProfileRow(memory.personalization, account) { go(SettingsDest.PERSONAL, null) }
             }
 
-            Section("نايف — الذكاء المحلي والصوت")
+            Section("نايف — الذكاء المحلي والصوت والدليل")
             Group {
                 val localSummary = if (localAiState.serverRunning && localAiState.activeModelId != null) {
                     "نشط · " + (com.phoneuse.nayef.localai.LocalModelCatalog.byId(localAiState.activeModelId!!)?.nameEn ?: localAiState.activeModelId!!)
@@ -277,6 +279,21 @@ private fun MainPage(
                     sub = "نداء مرن بأي اسم وسياق + نافذة Gemini الصوتية",
                     onClick = { go(SettingsDest.NAYEF_WAKE, null) },
                     anchor = "nayef.wake",
+                )
+                NavRow(
+                    PuIcons.Info,
+                    "دليل الاستخدام وشرح الأزرار",
+                    null,
+                    sub = "شرح كامل لكل زر وميزة وطريقة التشغيل السريع",
+                    onClick = { go(SettingsDest.NAYEF_GUIDE, null) },
+                    anchor = "nayef.guide",
+                )
+                NavRow(
+                    PuIcons.Sun,
+                    tr("Language", "언어") + " (العربية / English)",
+                    label(APP_LANGUAGE_LABELS, appLang),
+                    sub = "تغيير لغة واجهة التطبيق فوراً",
+                    onClick = { go(SettingsDest.DISPLAY, "display.language") },
                 )
             }
 

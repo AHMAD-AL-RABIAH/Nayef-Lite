@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class NayefVoiceLang(val wire: String, val tag: String?) {
-    Arabic("ar", "ar-JO"),
+    Arabic("ar", "ar-SA"),
     English("en", "en-US"),
     Auto("auto", null),
     ;

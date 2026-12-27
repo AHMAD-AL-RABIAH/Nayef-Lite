@@ -160,12 +160,22 @@ internal fun VoicePage(settings: SettingsStore, onBack: () -> Unit, modifier: Mo
     }
 }
 
-/** "화면 표시": theme and text size, each chosen right on the page. */
+/** "화면 표시": language, theme and text size, each chosen right on the page. */
 @Composable
 internal fun DisplayPage(settings: SettingsStore, theme: ThemeMode, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val fontSize by settings.fontSize.collectAsState(FontSize.DEFAULT)
+    val appLang by com.phoneuse.i18n.Lang.override.collectAsState()
     SettingsPage(tr("Display", "화면 표시"), onBack, modifier) {
+        Section(tr("Language", "언어"))
+        AnchoredSegment("display.language") {
+            Segmented(
+                APP_LANGUAGE_LABELS,
+                appLang,
+                { com.phoneuse.i18n.Lang.setOverride(context, it) },
+            )
+        }
         Section(tr("Theme", "테마"))
         AnchoredSegment("display.theme") { Segmented(THEME_OPTIONS, theme, { scope.launch { settings.setThemeMode(it) } }) }
         Section(tr("Text size", "글자 크기"))

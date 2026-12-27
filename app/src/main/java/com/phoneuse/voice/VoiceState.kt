@@ -181,6 +181,9 @@ sealed interface VoiceEngine {
     /** The platform's on-device recognizer (API 31+). */
     data object OnDevice : VoiceEngine
 
+    /** Android's default SpeechRecognizer (only when it does not resolve to our own stub). */
+    data object Default : VoiceEngine
+
     /** No usable in-app recognizer: the old system speech dialog. */
     data object Dialog : VoiceEngine
 }
@@ -213,4 +216,70 @@ fun pickVoiceEngine(services: List<Pair<String, String>>, ownPackage: String, on
         onDeviceAvailable -> VoiceEngine.OnDevice
         else -> VoiceEngine.Dialog
     }
+}
+
+/**
+ * Full ordered fallback chain of speech recognizers, tuned for Android 13-16 / HyperOS devices where
+ * one RecognitionService inside Google app (e.g. VoiceIme / Soda) can reject binding or regional locales.
+ * Prefer Google Speech Services (com.google.android.tts) and GoogleRecognitionService, then other
+ * exported services, then on-device, then platform default (if safe), and finally the system dialog.
+ */
+fun orderedVoiceEngines(
+    services: List<Pair<String, String>>,
+    ownPackage: String,
+    onDeviceAvailable: Boolean,
+    allowDefault: Boolean = false,
+): List<VoiceEngine> {
+    val others = services
+        .filter { it.first != ownPackage }
+        .distinct()
+        .sortedWith(
+            compareBy<Pair<String, String>> { (pkg, cls) ->
+                val lower = cls.lowercase()
+                when {
+                    pkg == "com.google.android.tts" -> 0
+                    pkg == "com.google.android.googlequicksearchbox" && "googlerecognitionservice" in lower -> 1
+                    pkg == "com.google.android.googlequicksearchbox" && "voiceime" !in lower && "soda" !in lower -> 2
+                    pkg == "com.google.android.googlequicksearchbox" -> 3
+                    pkg.contains("google", ignoreCase = true) -> 4
+                    pkg.contains("samsung", ignoreCase = true) -> 5
+                    else -> 6
+                }
+            }.thenBy { it.first }.thenBy { it.second },
+        )
+    val result = mutableListOf<VoiceEngine>()
+    others.forEach { result.add(VoiceEngine.Service(it.first, it.second)) }
+    if (onDeviceAvailable) result.add(VoiceEngine.OnDevice)
+    if (allowDefault) result.add(VoiceEngine.Default)
+    result.add(VoiceEngine.Dialog)
+    return result
+}
+
+/**
+ * Steps down a regional language tag (such as `ar-JO`) when a recognizer reports LANGUAGE_NOT_SUPPORTED
+ * or LANGUAGE_UNAVAILABLE, falling back to widely supported `ar-SA`, then `ar`, then null (auto).
+ */
+fun fallbackLanguageTag(currentTag: String?): String? {
+    val tag = currentTag?.trim().orEmpty()
+    if (tag.isEmpty()) return null
+    val lower = tag.lowercase()
+    return when {
+        lower.startsWith("ar-") && lower != "ar-sa" -> "ar-SA"
+        lower == "ar-sa" -> "ar"
+        '-' in tag -> tag.substringBefore('-')
+        else -> null
+    }
+}
+
+/** Human-readable Arabic diagnostic text for Android SpeechRecognizer.ERROR_* codes. */
+fun speechErrorArabic(code: Int): String = when (code) {
+    1, 2, 4 -> "تأكد من الاتصال بالإنترنت للتعرّف الصوتي"
+    3 -> "الميكروفون مشغول أو تعذّر التسجيل (تحقق من إذن الميكروفون)"
+    5 -> "محرك التعرّف الصوتي رفض البدء — جارٍ تجربة محرك بديل"
+    6, 7 -> "لم ألتقط كلاماً واضحاً، حاول مجدداً"
+    8, 10 -> "محرك الصوت مشغول حالياً، انتظر لحظة"
+    9 -> "يلزم منح إذن الميكروفون للتطبيق"
+    11 -> "انقطع الاتصال بخدمة التعرّف الصوتي"
+    12, 13 -> "اللغة غير مدعومة على هذا المحرك — جارٍ التبديل للغة بديلة"
+    else -> "تعذّر تشغيل التعرّف الصوتي (رمز $code)"
 }

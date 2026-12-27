@@ -160,6 +160,8 @@ class MainActivity : ComponentActivity() {
             val dark = isDark(theme)
             val fontSizeLoaded by AppGraph.fontSize.collectAsState()
             val fontSize = fontSizeLoaded ?: com.phoneuse.app.FontSize.DEFAULT
+            val langVersion by com.phoneuse.i18n.Lang.version.collectAsState()
+            val layoutDir = if (com.phoneuse.i18n.Lang.arabic) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr
             DisposableEffect(dark) {
                 val style = if (dark) {
                     SystemBarStyle.dark(AndroidColor.TRANSPARENT)
@@ -169,9 +171,13 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose { }
             }
-            PhoneUseTheme(dark, fontSize.scale) {
-                // Card state by card, above every layout: a card keeps its selection when the window changes layout.
-                AppRoot(theme, resumeTick, openRequest, screenRequest, { screenRequest = null }) { openRequest = null }
+            androidx.compose.runtime.key(langVersion) {
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides layoutDir) {
+                    PhoneUseTheme(dark, fontSize.scale) {
+                        // Card state by card, above every layout: a card keeps its selection when the window changes layout.
+                        AppRoot(theme, resumeTick, openRequest, screenRequest, { screenRequest = null }) { openRequest = null }
+                    }
+                }
             }
         }
     }
